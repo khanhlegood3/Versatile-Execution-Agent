@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, createContext, useContext } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Send, 
@@ -31,10 +31,12 @@ import {
   Pin,
   Pencil,
   MessageSquare,
-  X
+  X,
+  Languages
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { cn } from '@/lib/utils';
+import { TRANSLATIONS, Lang } from '@/i18n';
 import {
   sendMessageToAgentStream,
   ChatMessage,
@@ -55,6 +57,68 @@ import {
   saveActiveSessionIdToDB,
   deriveChatTitle,
 } from '@/services/gemini';
+
+const LanguageContext = createContext<{
+  lang: Lang;
+  setLang: (l: Lang) => void;
+}>({
+  lang: 'vi',
+  setLang: () => {},
+});
+
+const useLang = () => {
+  const { lang, setLang } = useContext(LanguageContext);
+  return { lang, setLang, t: TRANSLATIONS[lang] };
+};
+
+const LanguageToggle = ({ compact = false }: { compact?: boolean }) => {
+  const { lang, setLang, t } = useLang();
+
+  return (
+    <div
+      className={cn(
+        "inline-flex items-center bg-white border border-black/[0.08] rounded-full p-1 shadow-[0_1px_4px_rgba(0,0,0,0.03)]",
+        compact ? "gap-0.5" : "w-full justify-between gap-1"
+      )}
+      role="group"
+      aria-label={t.languageLabel}
+    >
+      {!compact && (
+        <span className="flex items-center gap-1.5 pl-2.5 text-[11px] font-medium text-zinc-400 shrink-0">
+          <Languages size={13} />
+        </span>
+      )}
+      <div className={cn("flex items-center gap-0.5", !compact && "flex-1")}>
+        <button
+          type="button"
+          onClick={() => setLang('vi')}
+          className={cn(
+            "rounded-full font-semibold transition-all text-center",
+            compact ? "px-2.5 py-1 text-[11px]" : "flex-1 py-1.5 px-2.5 text-[12px]",
+            lang === 'vi'
+              ? "bg-black text-white shadow-sm"
+              : "text-zinc-500 hover:text-black"
+          )}
+        >
+          {compact ? 'VI' : 'Tiếng Việt'}
+        </button>
+        <button
+          type="button"
+          onClick={() => setLang('en')}
+          className={cn(
+            "rounded-full font-semibold transition-all text-center",
+            compact ? "px-2.5 py-1 text-[11px]" : "flex-1 py-1.5 px-2.5 text-[12px]",
+            lang === 'en'
+              ? "bg-black text-white shadow-sm"
+              : "text-zinc-500 hover:text-black"
+          )}
+        >
+          {compact ? 'EN' : 'English'}
+        </button>
+      </div>
+    </div>
+  );
+};
 
 function downloadJsonFile(payload: any, filenamePrefix: string) {
   const jsonStr = JSON.stringify(payload, null, 2);
@@ -86,6 +150,7 @@ const JsonTransferControls = ({
   disabled?: boolean;
   compact?: boolean;
 }) => {
+  const { t } = useLang();
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -109,27 +174,27 @@ const JsonTransferControls = ({
         type="button"
         onClick={onDownload}
         disabled={disabled}
-        title="Tải xuống JSON"
+        title={t.json.downloadTitle}
         className={cn(
           "inline-flex items-center gap-1.5 rounded-full font-medium border border-black/10 bg-white text-zinc-700 hover:text-black hover:border-black/25 hover:bg-zinc-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed",
           compact ? "px-2.5 py-1.5 text-[11px]" : "px-3.5 py-2 text-[12px]"
         )}
       >
         <Download size={compact ? 12 : 13} />
-        <span>Tải JSON</span>
+        <span>{t.json.download}</span>
       </button>
       <button
         type="button"
         onClick={() => inputRef.current?.click()}
         disabled={disabled}
-        title="Upload JSON"
+        title={t.json.uploadTitle}
         className={cn(
           "inline-flex items-center gap-1.5 rounded-full font-medium border border-black/10 bg-white text-zinc-700 hover:text-black hover:border-black/25 hover:bg-zinc-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed",
           compact ? "px-2.5 py-1.5 text-[11px]" : "px-3.5 py-2 text-[12px]"
         )}
       >
         <Upload size={compact ? 12 : 13} />
-        <span>Upload JSON</span>
+        <span>{t.json.upload}</span>
       </button>
     </div>
   );
@@ -144,41 +209,36 @@ function safeHostname(uri?: string): string {
   }
 }
 
-const SECTOR_META: Record<SectorType, { label: string; badgeClass: string }> = {
-  ecommerce: {
-    label: 'E-Commerce',
-    badgeClass: 'bg-zinc-100 text-zinc-700 border-zinc-200',
-  },
-  game_portal: {
-    label: 'Game Portal',
-    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  },
-  crypto_solana: {
-    label: 'Crypto · Solana',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  },
+const SECTOR_BADGE_CLASS: Record<SectorType, string> = {
+  ecommerce: 'bg-zinc-100 text-zinc-700 border-zinc-200',
+  game_portal: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  crypto_solana: 'bg-emerald-50 text-emerald-700 border-emerald-200',
 };
 
 // --- Components ---
 
 const Sidebar = ({ activeTab, setActiveTab }: { activeTab: string, setActiveTab: (t: string) => void }) => {
+  const { t } = useLang();
   const menuItems = [
-    { id: 'chat', label: 'Agent Chat', icon: Bot },
-    { id: 'dashboards', label: 'Dashboards', icon: Activity },
-    { id: 'reports', label: 'Reports', icon: Search },
-    { id: 'orders', label: 'Orders & Txns', icon: Database },
-    { id: 'reviews', label: 'Reviews', icon: Briefcase },
+    { id: 'chat', label: t.nav.chat, icon: Bot },
+    { id: 'dashboards', label: t.nav.dashboards, icon: Activity },
+    { id: 'reports', label: t.nav.reports, icon: Search },
+    { id: 'orders', label: t.nav.orders, icon: Database },
+    { id: 'reviews', label: t.nav.reviews, icon: Briefcase },
   ];
 
   return (
     <div className="hidden md:flex w-[280px] flex-col h-screen pt-8 pb-6 pl-8 pr-4">
-      <div className="mb-10 px-6 flex flex-col items-start">
-        <button onClick={() => window.location.reload()} className="text-2xl font-bold text-black tracking-tight text-left hover:opacity-70 transition-opacity">
-          Operations Agent
-        </button>
-        <span className="text-[11px] font-medium text-zinc-400 mt-1">
-          Retail · Game Portal · Crypto Solana
-        </span>
+      <div className="mb-6 px-4 flex flex-col items-start gap-3">
+        <div>
+          <button onClick={() => window.location.reload()} className="text-2xl font-bold text-black tracking-tight text-left hover:opacity-70 transition-opacity">
+            {t.brandTitle}
+          </button>
+          <span className="text-[11px] font-medium text-zinc-400 mt-1 block">
+            {t.brandSubtitle}
+          </span>
+        </div>
+        <LanguageToggle />
       </div>
       
       <nav className="flex-1 space-y-1.5 pr-2">
@@ -203,6 +263,7 @@ const Sidebar = ({ activeTab, setActiveTab }: { activeTab: string, setActiveTab:
 };
 
 const AgentStepBlock = ({ step }: { step: AgentStep }) => {
+  const { t } = useLang();
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
@@ -219,7 +280,7 @@ const AgentStepBlock = ({ step }: { step: AgentStep }) => {
           {step.type === 'tool' ? <Database size={12} /> : <Bot size={12} />}
         </div>
         <span className="font-semibold text-[13px] text-zinc-800 truncate">
-          {step.type === 'tool' ? `Tool Call: ${step.toolName}` : 'Thinking'}
+          {step.type === 'tool' ? `${t.chat.toolCallPrefix}: ${step.toolName}` : t.chat.thinking}
         </span>
         {step.status === 'streaming' && <Loader2 size={12} className="animate-spin text-zinc-400 ml-auto shrink-0" />}
         {step.status === 'completed' && (
@@ -248,8 +309,8 @@ const AgentStepBlock = ({ step }: { step: AgentStep }) => {
 
       {step.result && (
         <div className="mt-4 pt-3 border-t border-black/[0.04] flex flex-col gap-1 text-[11px]">
-          <span className="font-semibold text-zinc-400 uppercase tracking-wider text-[9px]">Result</span> 
-          <span className="text-zinc-700 truncate font-medium">{step.result.message || 'Success'}</span>
+          <span className="font-semibold text-zinc-400 uppercase tracking-wider text-[9px]">{t.chat.resultLabel}</span> 
+          <span className="text-zinc-700 truncate font-medium">{step.result.message || t.chat.successFallback}</span>
         </div>
       )}
     </motion.div>
@@ -277,9 +338,11 @@ const ChatHistoryContent = ({
   isProcessing: boolean;
   onCloseMobile?: () => void;
 }) => {
+  const { lang, t } = useLang();
   const [searchQuery, setSearchQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
+  const locale = lang === 'vi' ? 'vi-VN' : 'en-US';
 
   const filteredSessions = sessions.filter((s) => {
     if (!searchQuery.trim()) return true;
@@ -317,6 +380,9 @@ const ChatHistoryContent = ({
         {items.map((session) => {
           const isActive = session.id === activeSessionId;
           const isEditing = editingId === session.id;
+          const displayTitle = (session.title === 'Cuộc trò chuyện mới' || session.title === 'New Chat')
+            ? t.chatHistory.untitled
+            : session.title;
           return (
             <div
               key={session.id}
@@ -357,10 +423,10 @@ const ChatHistoryContent = ({
                 ) : (
                   <>
                     <div className={cn("text-[12.5px] font-medium truncate", isActive ? "text-white" : "text-zinc-800")}>
-                      {session.title}
+                      {displayTitle}
                     </div>
                     <div className={cn("text-[10px] truncate", isActive ? "text-zinc-300" : "text-zinc-400")}>
-                      {(session.history || []).length} tin nhắn · {new Date(session.updatedAt || session.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      {(session.history || []).length} {t.chatHistory.messagesSuffix} · {new Date(session.updatedAt || session.createdAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
                     </div>
                   </>
                 )}
@@ -377,7 +443,7 @@ const ChatHistoryContent = ({
                   <button
                     type="button"
                     onClick={() => onTogglePinSession(session.id)}
-                    title={session.pinned ? "Bỏ ghim" : "Ghim đoạn chat"}
+                    title={session.pinned ? t.chatHistory.unpin : t.chatHistory.pin}
                     className={cn(
                       "p-1 rounded-full transition-colors",
                       isActive ? "hover:bg-white/15 text-zinc-300 hover:text-white" : "hover:bg-zinc-200 text-zinc-400 hover:text-zinc-800"
@@ -389,9 +455,9 @@ const ChatHistoryContent = ({
                     type="button"
                     onClick={() => {
                       setEditingId(session.id);
-                      setEditingTitle(session.title);
+                      setEditingTitle(displayTitle);
                     }}
-                    title="Đổi tên"
+                    title={t.chatHistory.rename}
                     className={cn(
                       "p-1 rounded-full transition-colors",
                       isActive ? "hover:bg-white/15 text-zinc-300 hover:text-white" : "hover:bg-zinc-200 text-zinc-400 hover:text-zinc-800"
@@ -402,7 +468,7 @@ const ChatHistoryContent = ({
                   <button
                     type="button"
                     onClick={() => onDeleteSession(session.id)}
-                    title="Xóa đoạn chat"
+                    title={t.chatHistory.delete}
                     className={cn(
                       "p-1 rounded-full transition-colors",
                       isActive ? "hover:bg-red-500/30 text-zinc-300 hover:text-red-200" : "hover:bg-red-50 text-zinc-400 hover:text-red-600"
@@ -432,7 +498,7 @@ const ChatHistoryContent = ({
           className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-zinc-900 hover:bg-black text-white text-[12.5px] font-medium transition-colors shadow-sm disabled:opacity-50"
         >
           <Plus size={14} />
-          <span>Cuộc trò chuyện mới</span>
+          <span>{t.chatHistory.newChat}</span>
         </button>
 
         <div className="relative flex items-center bg-zinc-50 border border-black/[0.06] rounded-full px-3 py-1.5">
@@ -440,7 +506,7 @@ const ChatHistoryContent = ({
           <input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm lịch sử chat..."
+            placeholder={t.chatHistory.searchPlaceholder}
             className="w-full bg-transparent text-[12px] text-zinc-800 placeholder:text-zinc-400 outline-none"
           />
           {searchQuery && (
@@ -455,15 +521,15 @@ const ChatHistoryContent = ({
         {filteredSessions.length === 0 ? (
           <div className="text-center py-10 px-3">
             <p className="text-[12px] text-zinc-400 font-medium">
-              {sessions.length === 0 ? "Chưa có lịch sử chat nào. Bắt đầu nhắn tin để tự động lưu." : "Không tìm thấy đoạn chat phù hợp."}
+              {sessions.length === 0 ? t.chatHistory.empty : t.chatHistory.noMatch}
             </p>
           </div>
         ) : (
           <>
-            {renderGroup("Đã ghim", pinned)}
-            {renderGroup("Hôm nay", today)}
-            {renderGroup("7 ngày qua", last7Days)}
-            {renderGroup("Cũ hơn", older)}
+            {renderGroup(t.chatHistory.pinned, pinned)}
+            {renderGroup(t.chatHistory.today, today)}
+            {renderGroup(t.chatHistory.last7Days, last7Days)}
+            {renderGroup(t.chatHistory.older, older)}
           </>
         )}
       </div>
@@ -508,6 +574,7 @@ const ChatInterface = ({
   streamingText: string,
   setActiveTab: (tab: string) => void
 }) => {
+  const { t } = useLang();
   const [input, setInput] = useState("");
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [showHistoryPanel, setShowHistoryPanel] = useState(true);
@@ -527,7 +594,7 @@ const ChatInterface = ({
       const kpiText = (d.kpis || []).map((k: any) => `${k.label}: ${k.value}`).join(" | ");
       return `${d.title}\n${kpiText}`;
     }
-    return "Report / Dashboard ready";
+    return t.chat.reportAndDashboardReady;
   };
 
   const handleCopy = async (idx: number, msg: ChatMessage) => {
@@ -572,7 +639,7 @@ const ChatInterface = ({
         <aside className="hidden lg:flex w-[250px] shrink-0 flex-col rounded-[32px] bg-white border border-black/[0.04] shadow-[0_4px_24px_rgba(0,0,0,0.02)] overflow-hidden">
           <header className="h-[72px] flex items-center justify-between px-5 border-b border-black/[0.04] shrink-0">
             <div className="flex items-center gap-2">
-              <span className="font-semibold text-zinc-900 text-[14px]">Lịch sử chat</span>
+              <span className="font-semibold text-zinc-900 text-[14px]">{t.chatHistory.title}</span>
               <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-600">
                 {sessions.length}
               </span>
@@ -580,7 +647,7 @@ const ChatInterface = ({
             <button
               type="button"
               onClick={() => setShowHistoryPanel(false)}
-              title="Thu gọn lịch sử chat"
+              title={t.chatHistory.collapse}
               className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 transition-colors"
             >
               <PanelLeftClose size={16} />
@@ -619,7 +686,7 @@ const ChatInterface = ({
             >
               <header className="h-[64px] flex items-center justify-between px-5 border-b border-black/[0.06] shrink-0">
                 <div className="flex items-center gap-2">
-                  <span className="font-semibold text-zinc-900 text-[14px]">Lịch sử chat</span>
+                  <span className="font-semibold text-zinc-900 text-[14px]">{t.chatHistory.title}</span>
                   <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-600">
                     {sessions.length}
                   </span>
@@ -662,7 +729,7 @@ const ChatInterface = ({
                   setMobileHistoryOpen(true);
                 }
               }}
-              title="Lịch sử chat"
+              title={t.chatHistory.toggle}
               className="p-2 rounded-full bg-zinc-50 hover:bg-zinc-100 border border-black/5 text-zinc-600 hover:text-black transition-colors shrink-0"
             >
               {showHistoryPanel ? <PanelLeftOpen size={15} className="lg:hidden" /> : <PanelLeftOpen size={15} />}
@@ -671,7 +738,7 @@ const ChatInterface = ({
             <div className="w-8 h-8 rounded-full bg-zinc-50 hidden sm:flex items-center justify-center border border-black/5 shrink-0">
               <Bot className="text-zinc-600" size={14} />
             </div>
-            <h2 className="font-semibold text-zinc-900 text-[15px] truncate">Virtual Assistant</h2>
+            <h2 className="font-semibold text-zinc-900 text-[15px] truncate">{t.chat.assistantTitle}</h2>
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -686,10 +753,10 @@ const ChatInterface = ({
                 type="button"
                 onClick={onClearChat}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 border border-black/10 transition-colors"
-                title="Cuộc trò chuyện mới"
+                title={t.chatHistory.newChat}
               >
                 <Plus size={12} />
-                <span>Chat mới</span>
+                <span>{t.chatHistory.newChatShort}</span>
               </button>
             )}
           </div>
@@ -702,23 +769,20 @@ const ChatInterface = ({
               <div className="w-16 h-16 bg-white shadow-sm border border-black/5 rounded-full flex items-center justify-center">
                 <Bot size={32} className="text-zinc-300" />
               </div>
-              <p className="font-medium text-zinc-500">How can I help you today?</p>
+              <p className="font-medium text-zinc-500 text-center">{t.chat.howCanIHelp}</p>
               <div className="flex flex-wrap justify-center gap-2.5 w-full max-w-lg">
-                <button onClick={() => onSendMessage("Create a dashboard comparing E-Commerce, Game Portal, and Crypto Pump.fun / Solana / USDT & USDC")} className="px-4 py-2 bg-zinc-50 hover:bg-zinc-100 rounded-full transition-all border border-black/5 text-zinc-700 font-medium text-[12px]">
-                  Multi-sector overview dashboard
-                </button>
-                <button onClick={() => onSendMessage("Analyze Pump.fun, Solana Blockchain & USDT/USDC transaction volume in 2026")} className="px-4 py-2 bg-zinc-50 hover:bg-zinc-100 rounded-full transition-all border border-black/5 text-zinc-700 font-medium text-[12px]">
-                  Pump.fun, Solana & USDT/USDC analysis
-                </button>
-                <button onClick={() => onSendMessage("Write a report on Game Portal revenue and delayed top-ups in 2026")} className="px-4 py-2 bg-zinc-50 hover:bg-zinc-100 rounded-full transition-all border border-black/5 text-zinc-700 font-medium text-[12px]">
-                  Game Portal 2026 report
-                </button>
-                <button onClick={() => onSendMessage("Write a report about sales in São Paulo in 2017.")} className="px-4 py-2 bg-zinc-50 hover:bg-zinc-100 rounded-full transition-all border border-black/5 text-zinc-600 font-medium text-[12px]">
-                  São Paulo 2017 sales report
-                </button>
-                <button onClick={() => onSendMessage("Find the latest 1-star review and refund the order")} className="px-4 py-2 bg-zinc-50 hover:bg-zinc-100 rounded-full transition-all border border-black/5 text-zinc-600 font-medium text-[12px]">
-                  Find latest 1-star review & refund
-                </button>
+                {t.chat.quickPrompts.map((qp, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => onSendMessage(qp.prompt)}
+                    className={cn(
+                      "px-4 py-2 bg-zinc-50 hover:bg-zinc-100 rounded-full transition-all border border-black/5 font-medium text-[12px]",
+                      idx < 3 ? "text-zinc-700" : "text-zinc-600"
+                    )}
+                  >
+                    {qp.label}
+                  </button>
+                ))}
               </div>
             </div>
           )}
@@ -758,11 +822,15 @@ const ChatInterface = ({
                     <div className="flex flex-col gap-3 min-w-[200px]">
                       <div className="p-4 bg-white border border-black/5 rounded-3xl rounded-bl-[8px] shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col gap-3">
                         <span className="font-medium text-[14px] text-zinc-800">
-                          {msg.hasReport && msg.hasDashboard ? 'Report & Dashboard ready' : msg.hasReport ? 'Report now ready' : 'Dashboard now ready'}
+                          {msg.hasReport && msg.hasDashboard
+                            ? t.chat.reportAndDashboardReady
+                            : msg.hasReport
+                              ? t.chat.reportReady
+                              : t.chat.dashboardReady}
                         </span>
                         {msg.latencyMs && (
                           <div className="text-emerald-600 flex items-center gap-1.5 text-[11px] font-medium">
-                            <Activity size={12} className="text-emerald-500" /> Latency {(msg.latencyMs / 1000).toFixed(2)}s
+                            <Activity size={12} className="text-emerald-500" /> {t.chat.latency} {(msg.latencyMs / 1000).toFixed(2)}s
                           </div>
                         )}
                       </div>
@@ -773,7 +841,7 @@ const ChatInterface = ({
                             onClick={() => setActiveTab('reports')}
                             className="bg-black text-white px-6 py-3 rounded-full font-medium w-max hover:bg-zinc-800 transition-colors text-[13px] shadow-sm flex items-center gap-2"
                           >
-                            go to reports &rarr;
+                            {t.chat.goToReports}
                           </button>
                         )}
                         {msg.hasDashboard && (
@@ -781,7 +849,7 @@ const ChatInterface = ({
                             onClick={() => setActiveTab('dashboards')}
                             className="bg-black text-white px-6 py-3 rounded-full font-medium w-max hover:bg-zinc-800 transition-colors text-[13px] shadow-sm flex items-center gap-2"
                           >
-                            go to dashboards &rarr;
+                            {t.chat.goToDashboards}
                           </button>
                         )}
                       </div>
@@ -807,7 +875,7 @@ const ChatInterface = ({
                   {msg.groundingMetadata?.groundingChunks && (
                     <div className="mt-4 pt-4 border-t border-black/[0.04]">
                       <p className="text-[10px] font-semibold text-zinc-400 mb-2.5 flex items-center gap-1.5 uppercase tracking-wider">
-                        <Search size={12} /> Sources
+                        <Search size={12} /> {t.chat.sources}
                       </p>
                       <div className="flex flex-wrap gap-2">
                         {msg.groundingMetadata.groundingChunks.map((chunk: any, i: number) => (
@@ -826,27 +894,27 @@ const ChatInterface = ({
                   )}
                 </div>
 
-                {/* Small Copy & Làm lại buttons below completed AI reply */}
+                {/* Small Copy & Retry buttons below completed AI reply */}
                 {msg.role === 'model' && (
                   <div className="flex items-center gap-1.5 mt-2 pl-1">
                     <button
                       type="button"
                       onClick={() => handleCopy(idx, msg)}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 border border-black/[0.05] bg-white transition-colors"
-                      title="Copy"
+                      title={t.chat.copy}
                     >
                       {copiedIdx === idx ? <Check size={11} className="text-emerald-600" /> : <Copy size={11} />}
-                      <span>{copiedIdx === idx ? 'Đã copy' : 'Copy'}</span>
+                      <span>{copiedIdx === idx ? t.chat.copied : t.chat.copy}</span>
                     </button>
                     <button
                       type="button"
                       disabled={isProcessing}
                       onClick={() => onRegenerate(idx)}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 border border-black/[0.05] bg-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                      title="Làm lại"
+                      title={t.chat.retry}
                     >
                       <RotateCcw size={11} />
-                      <span>Làm lại</span>
+                      <span>{t.chat.retry}</span>
                     </button>
                   </div>
                 )}
@@ -855,7 +923,7 @@ const ChatInterface = ({
                 {msg.role === 'model' && idx === history.length - 1 && !isProcessing && msg.followUpSuggestions && msg.followUpSuggestions.length > 0 && (
                   <div className="mt-3 pl-1 flex flex-col gap-1.5 w-full">
                     <span className="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-400">
-                      Gợi ý chat tiếp
+                      {t.chat.followUpTitle}
                     </span>
                     <div className="flex flex-col gap-1.5">
                       {msg.followUpSuggestions.slice(0, 3).map((suggestion, sIdx) => (
@@ -918,10 +986,10 @@ const ChatInterface = ({
               <div className="flex flex-col gap-3 min-w-[200px]">
                 <div className="p-4 bg-white border border-black/5 rounded-3xl rounded-bl-[8px] shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col gap-3">
                   <span className="font-medium text-[14px] text-zinc-800">
-                    {isGeneratingReport && isGeneratingDashboard ? 'Finalizing Report & Dashboard...' : isGeneratingReport ? 'Report now ready' : 'Dashboard now ready'}
+                    {isGeneratingReport && isGeneratingDashboard ? t.chat.finalizingBoth : isGeneratingReport ? t.chat.reportReady : t.chat.dashboardReady}
                   </span>
                   <div className="text-zinc-400 flex items-center gap-1.5 text-[11px] font-medium">
-                    <Loader2 size={12} className="animate-spin" /> Finalizing...
+                    <Loader2 size={12} className="animate-spin" /> {t.chat.finalizing}
                   </div>
                 </div>
                 
@@ -931,7 +999,7 @@ const ChatInterface = ({
                       disabled
                       className="bg-black/50 text-white px-6 py-3 rounded-full font-medium w-max text-[13px] shadow-sm flex items-center gap-2 cursor-not-allowed"
                     >
-                      go to reports &rarr;
+                      {t.chat.goToReports}
                     </button>
                   )}
                   {isGeneratingDashboard && (
@@ -939,7 +1007,7 @@ const ChatInterface = ({
                       disabled
                       className="bg-black/50 text-white px-6 py-3 rounded-full font-medium w-max text-[13px] shadow-sm flex items-center gap-2 cursor-not-allowed"
                     >
-                      go to dashboards &rarr;
+                      {t.chat.goToDashboards}
                     </button>
                   )}
                 </div>
@@ -954,7 +1022,7 @@ const ChatInterface = ({
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Write a message..."
+              placeholder={t.chat.inputPlaceholder}
               disabled={isProcessing}
               className="flex-1 bg-transparent px-5 py-2 outline-none placeholder:text-zinc-400 text-zinc-900 text-[14px] font-medium"
             />
@@ -980,12 +1048,12 @@ const ChatInterface = ({
                 <Activity className="text-zinc-600" size={14} />
               </div>
             )}
-            Execution Trace
+            {t.chat.executionTrace}
           </h2>
         </header>
         <div className="flex-1 overflow-y-auto px-4 md:px-8 pb-4 md:pb-8 pt-4 md:pt-6 space-y-4" ref={leftScrollRef}>
           {agentSteps.length === 0 && !isProcessing && (
-             <div className="text-zinc-400 text-sm font-medium mt-10 text-center">Start a task to see agent steps here.</div>
+             <div className="text-zinc-400 text-sm font-medium mt-10 text-center">{t.chat.traceEmpty}</div>
           )}
           {agentSteps.map((step) => (
             <AgentStepBlock key={step.id} step={step} />
@@ -1005,7 +1073,9 @@ const OrdersView = ({
   onDownloadJson: (ordersToExport: any[], sector: string) => void;
   onUploadJson: (file: File) => void;
 }) => {
+  const { lang, t } = useLang();
   const [sectorFilter, setSectorFilter] = useState<'all' | SectorType>('all');
+  const locale = lang === 'vi' ? 'vi-VN' : 'en-US';
 
   const filteredOrders = MOCK_DB.orders
     .filter(o => sectorFilter === 'all' || (o.sector || 'ecommerce') === sectorFilter)
@@ -1016,10 +1086,10 @@ const OrdersView = ({
   const delayedCount = filteredOrders.filter(o => o.status === 'Delayed' || o.status === 'Processing').length;
 
   const filterTabs: { id: 'all' | SectorType; label: string; icon: any }[] = [
-    { id: 'all', label: 'All Sectors', icon: Database },
-    { id: 'ecommerce', label: 'E-Commerce', icon: ShoppingBag },
-    { id: 'game_portal', label: 'Game Portal', icon: Gamepad2 },
-    { id: 'crypto_solana', label: 'Pump.fun · Solana · USDT/USDC', icon: Coins },
+    { id: 'all', label: t.sectors.all, icon: Database },
+    { id: 'ecommerce', label: t.sectors.ecommerce, icon: ShoppingBag },
+    { id: 'game_portal', label: t.sectors.game_portal, icon: Gamepad2 },
+    { id: 'crypto_solana', label: t.sectors.crypto_tab, icon: Coins },
   ];
 
   return (
@@ -1027,8 +1097,8 @@ const OrdersView = ({
     <div className="max-w-6xl mx-auto space-y-6">
       <div className="flex flex-col md:flex-row md:justify-between md:items-end gap-4 mb-4 pl-2">
         <div>
-          <h2 className="text-3xl font-bold text-zinc-900 tracking-tight">Orders &amp; On-Chain Transactions</h2>
-          <p className="text-zinc-500 mt-1 text-[15px] font-medium">Unified ledger across Retail E-Commerce, Game Portal, and Crypto Pump.fun / Solana / USDT &amp; USDC.</p>
+          <h2 className="text-3xl font-bold text-zinc-900 tracking-tight">{t.orders.title}</h2>
+          <p className="text-zinc-500 mt-1 text-[15px] font-medium">{t.orders.subtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <JsonTransferControls
@@ -1036,10 +1106,16 @@ const OrdersView = ({
             onUploadFile={onUploadJson}
           />
           <button
-            onClick={() => onAction(`Analyze performance for ${sectorFilter === 'all' ? 'all sectors' : SECTOR_META[sectorFilter].label} and create a dashboard`)}
+            onClick={() =>
+              onAction(
+                sectorFilter === 'all'
+                  ? t.orders.analyzePromptAll
+                  : t.orders.analyzePromptSector(t.sectors[sectorFilter])
+              )
+            }
             className="px-5 py-2.5 bg-black text-white rounded-full text-[13px] font-medium hover:bg-zinc-800 transition-colors w-max shrink-0"
           >
-            Analyze with Agent &rarr;
+            {t.orders.analyzeBtn}
           </button>
         </div>
       </div>
@@ -1066,15 +1142,15 @@ const OrdersView = ({
       {/* Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white p-5 rounded-3xl border border-black/[0.04] shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
-          <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider block mb-1">Total Volume</span>
-          <strong className="text-2xl font-bold text-zinc-900 tracking-tight">${totalVolume.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong>
+          <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider block mb-1">{t.orders.totalVolume}</span>
+          <strong className="text-2xl font-bold text-zinc-900 tracking-tight">${totalVolume.toLocaleString(locale, { maximumFractionDigits: 2 })}</strong>
         </div>
         <div className="bg-white p-5 rounded-3xl border border-black/[0.04] shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
-          <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider block mb-1">Records</span>
+          <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider block mb-1">{t.orders.records}</span>
           <strong className="text-2xl font-bold text-zinc-900 tracking-tight">{filteredOrders.length}</strong>
         </div>
         <div className="bg-white p-5 rounded-3xl border border-black/[0.04] shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
-          <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider block mb-1">Pending / Delayed</span>
+          <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider block mb-1">{t.orders.pendingDelayed}</span>
           <strong className="text-2xl font-bold text-zinc-900 tracking-tight">{delayedCount}</strong>
         </div>
       </div>
@@ -1082,19 +1158,21 @@ const OrdersView = ({
       <div className="grid gap-4">
         {filteredOrders.length === 0 ? (
           <div className="text-center py-20 bg-white rounded-3xl border border-black/[0.04]">
-            <p className="text-zinc-400 font-medium">No orders or transactions found.</p>
+            <p className="text-zinc-400 font-medium">{t.orders.empty}</p>
           </div>
         ) : (
           filteredOrders.map((order, i) => {
             const sec: SectorType = order.sector || 'ecommerce';
-            const meta = SECTOR_META[sec];
+            const badgeClass = SECTOR_BADGE_CLASS[sec];
+            const sectorLabel = t.sectors[sec];
+            const statusLabel = t.orders.statuses[order.status] || order.status;
             return (
               <div key={order.order_id || i} className="bg-white p-6 rounded-3xl border border-black/[0.04] shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col md:flex-row md:justify-between md:items-center gap-4 transition-all hover:border-black/10">
                 <div>
                   <div className="flex flex-wrap items-center gap-2.5">
                     <h3 className="font-semibold text-lg text-zinc-900">{order.order_id}</h3>
-                    <span className={cn("px-3 py-1 rounded-full text-xs font-medium border", meta.badgeClass)}>
-                      {meta.label}
+                    <span className={cn("px-3 py-1 rounded-full text-xs font-medium border", badgeClass)}>
+                      {sectorLabel}
                     </span>
                     <span className="px-3 py-1 bg-zinc-50 rounded-full text-xs font-medium text-zinc-600 border border-black/5">
                       {order.city}
@@ -1113,50 +1191,50 @@ const OrdersView = ({
                   <div className="mt-4 flex flex-wrap gap-x-8 gap-y-3 text-sm text-zinc-600">
                     <div className="flex flex-col">
                       <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider mb-1">
-                        {sec === 'crypto_solana' ? 'Wallet' : sec === 'game_portal' ? 'Player' : 'Customer'}
+                        {sec === 'crypto_solana' ? t.orders.wallet : sec === 'game_portal' ? t.orders.player : t.orders.customer}
                       </span>
                       <strong className="text-zinc-900 text-[15px] font-semibold">{order.customer_id}</strong>
                     </div>
                     <div className="flex flex-col">
                       <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider mb-1">
-                        {sec === 'crypto_solana' ? 'Volume (USD)' : 'Amount'}
+                        {sec === 'crypto_solana' ? t.orders.volumeUsd : t.orders.amount}
                       </span>
-                      <strong className="text-emerald-600 text-[15px] font-semibold">${order.amount.toLocaleString()}</strong>
+                      <strong className="text-emerald-600 text-[15px] font-semibold">${order.amount.toLocaleString(locale)}</strong>
                     </div>
                     {order.token_pair && (
                       <div className="flex flex-col">
-                        <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider mb-1">Pair / Type</span>
+                        <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider mb-1">{t.orders.pairType}</span>
                         <strong className="text-zinc-900 text-[15px] font-semibold">{order.token_pair} · {order.tx_type}</strong>
                       </div>
                     )}
                     {order.settlement_asset && (
                       <div className="flex flex-col">
-                        <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider mb-1">Settlement</span>
-                        <strong className="text-zinc-900 text-[15px] font-semibold">{order.settlement_asset} {order.gas_fee_sol ? `(${order.gas_fee_sol} SOL fee)` : ''}</strong>
+                        <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider mb-1">{t.orders.settlement}</span>
+                        <strong className="text-zinc-900 text-[15px] font-semibold">{order.settlement_asset} {order.gas_fee_sol ? `(${order.gas_fee_sol} ${t.orders.solFee})` : ''}</strong>
                       </div>
                     )}
                     {order.item_name && (
                       <div className="flex flex-col">
-                        <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider mb-1">Item / Pass</span>
+                        <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider mb-1">{t.orders.itemPass}</span>
                         <strong className="text-zinc-900 text-[15px] font-semibold">{order.item_name}</strong>
                       </div>
                     )}
                     {order.platform && (
                       <div className="flex flex-col">
-                        <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider mb-1">Platform &amp; Pay</span>
+                        <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider mb-1">{t.orders.platformPay}</span>
                         <strong className="text-zinc-900 text-[15px] font-semibold">{order.platform} · {order.payment_method}</strong>
                       </div>
                     )}
                     <div className="flex flex-col">
-                      <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider mb-1">Date</span>
-                      <strong className="text-zinc-600 text-[15px] font-semibold">{new Date(order.date).toLocaleDateString()}</strong>
+                      <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider mb-1">{t.orders.date}</span>
+                      <strong className="text-zinc-600 text-[15px] font-semibold">{new Date(order.date).toLocaleDateString(locale)}</strong>
                     </div>
                     {order.delivered_date && (
                       <div className="flex flex-col">
                         <span className="text-[11px] text-zinc-400 font-medium uppercase tracking-wider mb-1">
-                          {sec === 'crypto_solana' ? 'Finalized On' : 'Delivered On'}
+                          {sec === 'crypto_solana' ? t.orders.finalizedOn : t.orders.deliveredOn}
                         </span>
-                        <strong className="text-zinc-900 text-[15px] font-semibold">{new Date(order.delivered_date).toLocaleDateString()}</strong>
+                        <strong className="text-zinc-900 text-[15px] font-semibold">{new Date(order.delivered_date).toLocaleDateString(locale)}</strong>
                       </div>
                     )}
                   </div>
@@ -1168,7 +1246,7 @@ const OrdersView = ({
                   order.status === 'Refunded' ? "bg-zinc-100 border-black/10 text-zinc-600" :
                   "bg-white border-black/10 text-zinc-900"
                 )}>
-                  {order.status}
+                  {statusLabel}
                 </span>
               </div>
             );
@@ -1189,7 +1267,9 @@ const ReviewsView = ({
   onDownloadJson: (reviewsToExport: any[], sector: string) => void;
   onUploadJson: (file: File) => void;
 }) => {
+  const { lang, t } = useLang();
   const [sectorFilter, setSectorFilter] = useState<'all' | SectorType>('all');
+  const locale = lang === 'vi' ? 'vi-VN' : 'en-US';
 
   const filteredReviews = (MOCK_DB.reviews || [])
     .filter(r => sectorFilter === 'all' || (r.sector || 'ecommerce') === sectorFilter)
@@ -1197,10 +1277,10 @@ const ReviewsView = ({
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
   const filterTabs: { id: 'all' | SectorType; label: string; icon: any }[] = [
-    { id: 'all', label: 'All Sectors', icon: Database },
-    { id: 'ecommerce', label: 'E-Commerce', icon: ShoppingBag },
-    { id: 'game_portal', label: 'Game Portal', icon: Gamepad2 },
-    { id: 'crypto_solana', label: 'Pump.fun · Solana · USDT/USDC', icon: Coins },
+    { id: 'all', label: t.sectors.all, icon: Database },
+    { id: 'ecommerce', label: t.sectors.ecommerce, icon: ShoppingBag },
+    { id: 'game_portal', label: t.sectors.game_portal, icon: Gamepad2 },
+    { id: 'crypto_solana', label: t.sectors.crypto_tab, icon: Coins },
   ];
 
   return (
@@ -1208,8 +1288,8 @@ const ReviewsView = ({
     <div className="max-w-6xl mx-auto space-y-6">
       <div className="flex flex-col md:flex-row md:justify-between md:items-end gap-4 mb-4 pl-2">
         <div>
-          <h2 className="text-3xl font-bold text-zinc-900 tracking-tight">Customer &amp; Community Reviews</h2>
-          <p className="text-zinc-500 mt-1 text-[15px] font-medium">Feedback across Retail shoppers, Game Portal players, and Pump.fun / Solana / USDT-USDC traders.</p>
+          <h2 className="text-3xl font-bold text-zinc-900 tracking-tight">{t.reviews.title}</h2>
+          <p className="text-zinc-500 mt-1 text-[15px] font-medium">{t.reviews.subtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <JsonTransferControls
@@ -1240,12 +1320,13 @@ const ReviewsView = ({
       <div className="grid gap-4">
         {filteredReviews.length === 0 ? (
           <div className="text-center py-20 bg-white rounded-3xl border border-black/[0.04]">
-            <p className="text-zinc-400 font-medium">No reviews found.</p>
+            <p className="text-zinc-400 font-medium">{t.reviews.empty}</p>
           </div>
         ) : (
           filteredReviews.map((review, i) => {
             const sec: SectorType = review.sector || 'ecommerce';
-            const meta = SECTOR_META[sec];
+            const badgeClass = SECTOR_BADGE_CLASS[sec];
+            const sectorLabel = t.sectors[sec];
             return (
               <div key={review.review_id || i} className="bg-white p-6 rounded-3xl border border-black/[0.04] shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col md:flex-row justify-between items-start gap-4 transition-all hover:border-black/10">
                 <div className="flex gap-5 max-w-full md:max-w-[80%]">
@@ -1255,11 +1336,11 @@ const ReviewsView = ({
                   <div>
                     <div className="flex flex-wrap items-center gap-2 mb-1">
                       <span className="font-semibold text-[17px] text-zinc-900">{review.customer_id}</span>
-                      <span className={cn("px-2.5 py-0.5 rounded-full text-[11px] font-medium border", meta.badgeClass)}>
-                        {meta.label}
+                      <span className={cn("px-2.5 py-0.5 rounded-full text-[11px] font-medium border", badgeClass)}>
+                        {sectorLabel}
                       </span>
                       <span className="text-[12px] text-zinc-400">•</span>
-                      <span className="text-[13px] text-zinc-500 font-medium">{new Date(review.date).toLocaleDateString()}</span>
+                      <span className="text-[13px] text-zinc-500 font-medium">{new Date(review.date).toLocaleDateString(locale)}</span>
                     </div>
                     <div className="flex gap-1 mb-3">
                       {[1, 2, 3, 4, 5].map(star => (
@@ -1268,19 +1349,19 @@ const ReviewsView = ({
                     </div>
                     <p className="text-zinc-700 text-[15px] leading-relaxed mb-3">"{review.text}"</p>
                     <div className="flex flex-wrap gap-3 text-[12px] font-medium">
-                      <span className="flex items-center gap-1.5 text-zinc-500 bg-zinc-50 px-3 py-1 rounded-full border border-black/5">Ref: <strong className="text-zinc-800">{review.order_id}</strong></span>
-                      <span className="flex items-center gap-1.5 text-zinc-500 bg-zinc-50 px-3 py-1 rounded-full border border-black/5">Category: <strong className="text-zinc-800">{review.product_category}</strong></span>
+                      <span className="flex items-center gap-1.5 text-zinc-500 bg-zinc-50 px-3 py-1 rounded-full border border-black/5">{t.reviews.ref} <strong className="text-zinc-800">{review.order_id}</strong></span>
+                      <span className="flex items-center gap-1.5 text-zinc-500 bg-zinc-50 px-3 py-1 rounded-full border border-black/5">{t.reviews.category} <strong className="text-zinc-800">{review.product_category}</strong></span>
                       {review.game_title && (
-                        <span className="flex items-center gap-1.5 text-indigo-700 bg-indigo-50 px-3 py-1 rounded-full border border-indigo-100">Game: <strong>{review.game_title}</strong></span>
+                        <span className="flex items-center gap-1.5 text-indigo-700 bg-indigo-50 px-3 py-1 rounded-full border border-indigo-100">{t.reviews.game} <strong>{review.game_title}</strong></span>
                       )}
                       {review.protocol && (
-                        <span className="flex items-center gap-1.5 text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-100">Protocol: <strong>{review.protocol}</strong></span>
+                        <span className="flex items-center gap-1.5 text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-100">{t.reviews.protocol} <strong>{review.protocol}</strong></span>
                       )}
                     </div>
                   </div>
                 </div>
-                <button onClick={() => onAction(`Draft a customer response for review ${review.review_id} from ${review.customer_id}. Offer a solution.`)} className="px-4 py-2 text-[12px] font-medium rounded-full bg-white border border-black/10 text-zinc-600 hover:text-black hover:border-black/20 transition-colors shrink-0">
-                  Draft Response
+                <button onClick={() => onAction(t.reviews.draftPrompt(review.review_id, review.customer_id))} className="px-4 py-2 text-[12px] font-medium rounded-full bg-white border border-black/10 text-zinc-600 hover:text-black hover:border-black/20 transition-colors shrink-0">
+                  {t.reviews.draftBtn}
                 </button>
               </div>
             );
@@ -1303,6 +1384,8 @@ const ReportsView = ({
   onDownloadJson: () => void;
   onUploadJson: (file: File) => void;
 }) => {
+  const { lang, t } = useLang();
+  const locale = lang === 'vi' ? 'vi-VN' : 'en-US';
   const handleGenerateReport = () => {
     onAction();
   };
@@ -1312,8 +1395,8 @@ const ReportsView = ({
       <div className="max-w-6xl mx-auto space-y-6">
         <div className="flex flex-col md:flex-row md:justify-between md:items-end gap-4 mb-8 pl-2">
           <div>
-            <h2 className="text-3xl font-bold text-zinc-900 tracking-tight">Reports</h2>
-            <p className="text-zinc-500 mt-1 text-[15px] font-medium">Insights and summaries generated by AI (saved in IndexedDB).</p>
+            <h2 className="text-3xl font-bold text-zinc-900 tracking-tight">{t.reports.title}</h2>
+            <p className="text-zinc-500 mt-1 text-[15px] font-medium">{t.reports.subtitle}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <JsonTransferControls
@@ -1321,7 +1404,7 @@ const ReportsView = ({
               onUploadFile={onUploadJson}
             />
             <button onClick={handleGenerateReport} className="px-5 py-2.5 bg-black text-white rounded-full text-[13px] font-medium hover:bg-zinc-800 transition-colors">
-              + Generate report
+              {t.reports.generateBtn}
             </button>
           </div>
         </div>
@@ -1329,7 +1412,7 @@ const ReportsView = ({
         <div className="grid gap-6">
           {MOCK_DB.reports.length === 0 ? (
             <div className="text-center py-20 bg-white rounded-3xl border border-black/[0.04]">
-              <p className="text-zinc-400 font-medium">No reports generated yet. Ask the agent to generate a performance report.</p>
+              <p className="text-zinc-400 font-medium">{t.reports.empty}</p>
             </div>
           ) : (
             [...MOCK_DB.reports].reverse().map((report, i) => (
@@ -1343,7 +1426,7 @@ const ReportsView = ({
                         type="button"
                         onClick={() => onDelete(report._id)}
                         className="p-2 rounded-full text-zinc-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-                        title="Xóa report"
+                        title={t.reports.deleteTitle}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -1351,12 +1434,12 @@ const ReportsView = ({
                   </div>
                 </div>
                 <div className="p-10">
-                  <h4 className="font-semibold text-zinc-900 mb-3 text-[15px]">Executive Summary</h4>
+                  <h4 className="font-semibold text-zinc-900 mb-3 text-[15px]">{t.reports.executiveSummary}</h4>
                   <p className="text-zinc-500 leading-relaxed mb-10 font-medium text-[14px]">{report.executive_summary}</p>
                   
                   {report.metrics && report.metrics.length > 0 && (
                     <div className="mb-12">
-                      <h4 className="font-semibold text-zinc-900 mb-5 text-[15px]">Key Performance Metrics</h4>
+                      <h4 className="font-semibold text-zinc-900 mb-5 text-[15px]">{t.reports.keyMetrics}</h4>
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                         {report.metrics.filter((m: any) => m.value !== 'N/A' && m.value !== 'n/a').map((m: any, idx: number) => (
                           <div key={idx} className="p-6 bg-zinc-50/50 border border-black/[0.04] rounded-3xl">
@@ -1364,7 +1447,7 @@ const ReportsView = ({
                             <div className="flex items-end gap-3">
                               <span className="text-[28px] font-semibold text-zinc-900 tracking-tight leading-none">
                                 {(m.label.toLowerCase().includes('revenue') || m.label.toLowerCase().includes('volume') || m.label.toLowerCase().includes('value') || m.label.toLowerCase().includes('price') || m.label.toLowerCase().includes('cost') || m.label.toLowerCase().includes('amount')) && !m.label.toLowerCase().includes('sol') && !m.label.toLowerCase().includes('tx') && !m.label.toLowerCase().includes('count') ? '$' : ''}
-                                {m.value?.toLocaleString() || 0}
+                                {m.value?.toLocaleString(locale) || 0}
                               </span>
                               {m.trend && m.trend !== 'N/A' && m.trend !== 'n/a' && (
                                 <span className={cn(
@@ -1383,7 +1466,7 @@ const ReportsView = ({
 
                   {report.detailed_analysis && (
                     <div className="mb-12 border-t border-black/[0.04] pt-10">
-                      <h4 className="font-semibold text-zinc-900 mb-5 text-[15px]">Detailed Analysis</h4>
+                      <h4 className="font-semibold text-zinc-900 mb-5 text-[15px]">{t.reports.detailedAnalysis}</h4>
                       <div className="markdown-body text-zinc-500 text-[14px] leading-relaxed font-medium">
                         <ReactMarkdown>{report.detailed_analysis}</ReactMarkdown>
                       </div>
@@ -1392,7 +1475,7 @@ const ReportsView = ({
                   
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-10 border-t border-black/[0.04] pt-10">
                     <div>
-                      <h4 className="font-semibold text-zinc-900 mb-5 text-[15px]">Key Insights</h4>
+                      <h4 className="font-semibold text-zinc-900 mb-5 text-[15px]">{t.reports.keyInsights}</h4>
                       <div className="grid gap-4">
                         {report.key_insights?.map((insight: string, idx: number) => (
                           <div key={idx} className="bg-zinc-50/50 p-5 rounded-[24px] flex items-start gap-4 border border-black/[0.02]">
@@ -1407,7 +1490,7 @@ const ReportsView = ({
 
                     {report.recommendations && (
                       <div>
-                        <h4 className="font-semibold text-zinc-900 mb-5 text-[15px]">Strategic Recommendations</h4>
+                        <h4 className="font-semibold text-zinc-900 mb-5 text-[15px]">{t.reports.recommendations}</h4>
                         <div className="grid gap-4">
                           {report.recommendations?.map((rec: string, idx: number) => (
                             <div key={idx} className="bg-zinc-900 text-white p-5 rounded-[24px] flex items-start gap-4">
@@ -1442,6 +1525,8 @@ const DashboardsView = ({
   onDownloadJson: () => void;
   onUploadJson: (file: File) => void;
 }) => {
+  const { lang, t } = useLang();
+  const locale = lang === 'vi' ? 'vi-VN' : 'en-US';
   const handleGenerateDashboard = () => {
     onAction();
   };
@@ -1451,8 +1536,8 @@ const DashboardsView = ({
       <div className="max-w-6xl mx-auto space-y-6">
         <div className="flex flex-col md:flex-row md:justify-between md:items-end gap-4 mb-8 pl-2">
           <div>
-            <h2 className="text-3xl font-bold text-zinc-900 tracking-tight">Dashboards</h2>
-            <p className="text-zinc-500 mt-1 text-[15px] font-medium">Visual metrics and sales performance (saved in IndexedDB).</p>
+            <h2 className="text-3xl font-bold text-zinc-900 tracking-tight">{t.dashboards.title}</h2>
+            <p className="text-zinc-500 mt-1 text-[15px] font-medium">{t.dashboards.subtitle}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <JsonTransferControls
@@ -1460,7 +1545,7 @@ const DashboardsView = ({
               onUploadFile={onUploadJson}
             />
             <button onClick={handleGenerateDashboard} className="px-5 py-2.5 bg-black text-white rounded-full text-[13px] font-medium hover:bg-zinc-800 transition-colors">
-              + Create dashboard
+              {t.dashboards.createBtn}
             </button>
           </div>
         </div>
@@ -1468,7 +1553,7 @@ const DashboardsView = ({
         <div className="grid gap-6">
           {MOCK_DB.dashboards.length === 0 ? (
             <div className="text-center py-20 bg-white rounded-3xl border border-black/[0.04]">
-              <p className="text-zinc-400 font-medium">No dashboards created yet. Ask the agent to create a dashboard for sales metrics.</p>
+              <p className="text-zinc-400 font-medium">{t.dashboards.empty}</p>
             </div>
           ) : (
             [...MOCK_DB.dashboards].reverse().map((dashboard, i) => {
@@ -1484,7 +1569,7 @@ const DashboardsView = ({
                         type="button"
                         onClick={() => onDelete(dashboard._id)}
                         className="p-2 rounded-full text-zinc-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
-                        title="Xóa dashboard"
+                        title={t.dashboards.deleteTitle}
                       >
                         <Trash2 size={15} />
                       </button>
@@ -1515,7 +1600,7 @@ const DashboardsView = ({
                     {/* Main Chart */}
                     <div className="lg:col-span-2 bg-white p-8 rounded-[32px] border border-black/[0.04] shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col">
                       <h4 className="font-semibold text-[17px] text-zinc-900 tracking-tight mb-1">{dashboard.main_chart?.title}</h4>
-                      <p className="text-[10px] text-zinc-400 font-medium mb-8 uppercase tracking-wider">{dashboard.main_chart?.type} Chart</p>
+                      <p className="text-[10px] text-zinc-400 font-medium mb-8 uppercase tracking-wider">{t.dashboards.chartLabel} · {dashboard.main_chart?.type}</p>
                       
                       <div className="flex-1 flex flex-col justify-start gap-5">
                         {dashboard.main_chart?.data?.map((metric: any, idx: number) => {
@@ -1531,7 +1616,7 @@ const DashboardsView = ({
                                   className="h-full bg-black rounded-full shadow-sm absolute left-1.5"
                                 />
                                 <span className={cn("text-[12px] font-semibold tracking-tight absolute z-10", heightPercent > 15 ? "text-white left-4" : "text-zinc-700 left-8")} style={{ left: heightPercent > 15 ? 16 : `calc(${Math.max(heightPercent, 5)}% + 14px)` }}>
-                                  {val.toLocaleString()}
+                                  {val.toLocaleString(locale)}
                                 </span>
                               </div>
                             </div>
@@ -1544,7 +1629,7 @@ const DashboardsView = ({
                       {/* Secondary Chart */}
                       <div className="bg-white p-8 rounded-[32px] border border-black/[0.04] shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex-1">
                         <h4 className="font-semibold text-[15px] text-zinc-900 tracking-tight mb-1">{dashboard.secondary_chart?.title}</h4>
-                        <p className="text-[10px] text-zinc-400 font-medium mb-6 uppercase tracking-wider">{dashboard.secondary_chart?.type} Chart</p>
+                        <p className="text-[10px] text-zinc-400 font-medium mb-6 uppercase tracking-wider">{t.dashboards.chartLabel} · {dashboard.secondary_chart?.type}</p>
                         
                         <div className="flex flex-col gap-4">
                           {dashboard.secondary_chart?.data?.map((metric: any, idx: number) => {
@@ -1554,7 +1639,7 @@ const DashboardsView = ({
                               <div key={idx} className="flex flex-col gap-1.5">
                                 <div className="flex justify-between text-[12px] font-medium">
                                   <span className="text-zinc-600 truncate mr-2">{metric.label}</span>
-                                  <span className="text-zinc-900 font-semibold">{val.toLocaleString()}</span>
+                                  <span className="text-zinc-900 font-semibold">{val.toLocaleString(locale)}</span>
                                 </div>
                                 <div className="h-2 w-full bg-zinc-100 rounded-full overflow-hidden">
                                   <motion.div 
@@ -1571,7 +1656,7 @@ const DashboardsView = ({
 
                       {/* Recent Activity */}
                       <div className="bg-white p-8 rounded-[32px] border border-black/[0.04] shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex-1">
-                        <h4 className="font-semibold text-[15px] text-zinc-900 tracking-tight mb-6">Quick Insights</h4>
+                        <h4 className="font-semibold text-[15px] text-zinc-900 tracking-tight mb-6">{t.dashboards.quickInsights}</h4>
                         <div className="flex flex-col gap-4">
                           {dashboard.recent_activity?.map((activity: any, idx: number) => (
                             <div key={idx} className="flex items-start gap-3">
@@ -1596,12 +1681,13 @@ const DashboardsView = ({
 };
 
 const BottomNav = ({ activeTab, setActiveTab }: { activeTab: string, setActiveTab: (t: string) => void }) => {
+  const { t } = useLang();
   const menuItems = [
-    { id: 'chat', label: 'Chat', icon: Bot },
-    { id: 'dashboards', label: 'Stats', icon: Activity },
-    { id: 'reports', label: 'Reports', icon: Search },
-    { id: 'orders', label: 'Orders', icon: Database },
-    { id: 'reviews', label: 'Reviews', icon: Briefcase },
+    { id: 'chat', label: t.bottomNav.chat, icon: Bot },
+    { id: 'dashboards', label: t.bottomNav.dashboards, icon: Activity },
+    { id: 'reports', label: t.bottomNav.reports, icon: Search },
+    { id: 'orders', label: t.bottomNav.orders, icon: Database },
+    { id: 'reviews', label: t.bottomNav.reviews, icon: Briefcase },
   ];
 
   return (
@@ -1626,6 +1712,24 @@ const BottomNav = ({ activeTab, setActiveTab }: { activeTab: string, setActiveTa
 };
 
 export default function App() {
+  const [lang, setLangState] = useState<Lang>(() => {
+    try {
+      const saved = localStorage.getItem('ops_agent_lang');
+      return saved === 'en' ? 'en' : 'vi';
+    } catch {
+      return 'vi';
+    }
+  });
+  const setLang = (next: Lang) => {
+    setLangState(next);
+    try {
+      localStorage.setItem('ops_agent_lang', next);
+    } catch {
+      // ignore storage errors
+    }
+  };
+  const t = TRANSLATIONS[lang];
+
   const [activeTab, setActiveTab] = useState('chat');
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -1733,6 +1837,7 @@ export default function App() {
           title: existingSession?.title,
           createdAt: sessionCreatedAt,
           pinned: sessionPinned,
+          preferredLang: lang,
         }
       );
     } catch (e) {
@@ -1790,7 +1895,7 @@ export default function App() {
       setAgentSteps(next ? next.agentSteps : []);
       await saveActiveSessionIdToDB(next ? next.id : null);
     }
-    showToast('success', 'Đã xóa đoạn chat khỏi lịch sử.');
+    showToast('success', t.toasts.deletedSession);
   };
 
   const handleTogglePinSession = async (id: string) => {
@@ -1831,7 +1936,7 @@ export default function App() {
       },
       'agent-chat-history'
     );
-    showToast('success', `Đã tải xuống ${exportSessions.length} cuộc trò chuyện (JSON).`);
+    showToast('success', t.toasts.downloadedChat(exportSessions.length));
   };
 
   const handleUploadChatJson = async (file: File) => {
@@ -1920,12 +2025,12 @@ export default function App() {
         setHistory(latestSession.history);
         setAgentSteps(latestSession.agentSteps);
         await saveActiveSessionIdToDB(latestSession.id);
-        showToast('success', `Đã nhập ${importedCount} cuộc trò chuyện vào IndexedDB.`);
+        showToast('success', t.toasts.uploadedChat(importedCount));
       } else {
-        showToast('error', 'File JSON chat không đúng định dạng.');
+        showToast('error', t.toasts.invalidChatFormat);
       }
     } catch {
-      showToast('error', 'Không thể đọc file JSON. Vui lòng kiểm tra lại cú pháp JSON.');
+      showToast('error', t.toasts.invalidJsonSyntax);
     }
   };
 
@@ -1934,7 +2039,7 @@ export default function App() {
       { type: 'dashboards', exportedAt: new Date().toISOString(), items: MOCK_DB.dashboards },
       'dashboards'
     );
-    showToast('success', `Đã tải xuống ${MOCK_DB.dashboards.length} dashboards (JSON).`);
+    showToast('success', t.toasts.downloadedDashboards(MOCK_DB.dashboards.length));
   };
 
   const handleUploadDashboardsJson = async (file: File) => {
@@ -1952,12 +2057,12 @@ export default function App() {
       const count = await importDashboardsFromJSON(list);
       if (count > 0) {
         setStorageVersion(v => v + 1);
-        showToast('success', `Đã nhập ${count} dashboard(s) vào IndexedDB.`);
+        showToast('success', t.toasts.uploadedDashboards(count));
       } else {
-        showToast('error', 'Không tìm thấy dashboard hợp lệ trong file JSON.');
+        showToast('error', t.toasts.invalidDashboards);
       }
     } catch {
-      showToast('error', 'File JSON dashboard không hợp lệ.');
+      showToast('error', t.toasts.invalidDashboardsFile);
     }
   };
 
@@ -1966,7 +2071,7 @@ export default function App() {
       { type: 'reports', exportedAt: new Date().toISOString(), items: MOCK_DB.reports },
       'reports'
     );
-    showToast('success', `Đã tải xuống ${MOCK_DB.reports.length} reports (JSON).`);
+    showToast('success', t.toasts.downloadedReports(MOCK_DB.reports.length));
   };
 
   const handleUploadReportsJson = async (file: File) => {
@@ -1984,12 +2089,12 @@ export default function App() {
       const count = await importReportsFromJSON(list);
       if (count > 0) {
         setStorageVersion(v => v + 1);
-        showToast('success', `Đã nhập ${count} report(s) vào IndexedDB.`);
+        showToast('success', t.toasts.uploadedReports(count));
       } else {
-        showToast('error', 'Không tìm thấy report hợp lệ trong file JSON.');
+        showToast('error', t.toasts.invalidReports);
       }
     } catch {
-      showToast('error', 'File JSON report không hợp lệ.');
+      showToast('error', t.toasts.invalidReportsFile);
     }
   };
 
@@ -1998,7 +2103,7 @@ export default function App() {
       { type: 'orders', sector, exportedAt: new Date().toISOString(), items: ordersToExport },
       `orders-${sector}`
     );
-    showToast('success', `Đã tải xuống ${ordersToExport.length} đơn hàng/giao dịch (JSON).`);
+    showToast('success', t.toasts.downloadedOrders(ordersToExport.length));
   };
 
   const handleUploadOrdersJson = async (file: File) => {
@@ -2016,12 +2121,12 @@ export default function App() {
       const count = await importOrdersFromJSON(list);
       if (count > 0) {
         setStorageVersion(v => v + 1);
-        showToast('success', `Đã nhập ${count} đơn hàng/giao dịch vào IndexedDB.`);
+        showToast('success', t.toasts.uploadedOrders(count));
       } else {
-        showToast('error', 'Không tìm thấy đơn hàng/giao dịch hợp lệ trong file JSON.');
+        showToast('error', t.toasts.invalidOrders);
       }
     } catch {
-      showToast('error', 'File JSON đơn hàng không hợp lệ.');
+      showToast('error', t.toasts.invalidOrdersFile);
     }
   };
 
@@ -2030,7 +2135,7 @@ export default function App() {
       { type: 'reviews', sector, exportedAt: new Date().toISOString(), items: reviewsToExport },
       `reviews-${sector}`
     );
-    showToast('success', `Đã tải xuống ${reviewsToExport.length} đánh giá (JSON).`);
+    showToast('success', t.toasts.downloadedReviews(reviewsToExport.length));
   };
 
   const handleUploadReviewsJson = async (file: File) => {
@@ -2048,12 +2153,12 @@ export default function App() {
       const count = await importReviewsFromJSON(list);
       if (count > 0) {
         setStorageVersion(v => v + 1);
-        showToast('success', `Đã nhập ${count} đánh giá vào IndexedDB.`);
+        showToast('success', t.toasts.uploadedReviews(count));
       } else {
-        showToast('error', 'Không tìm thấy đánh giá hợp lệ trong file JSON.');
+        showToast('error', t.toasts.invalidReviews);
       }
     } catch {
-      showToast('error', 'File JSON đánh giá không hợp lệ.');
+      showToast('error', t.toasts.invalidReviewsFile);
     }
   };
 
@@ -2075,102 +2180,107 @@ export default function App() {
   };
 
   return (
-    <div className="flex flex-col md:flex-row h-screen font-sans text-zinc-900 bg-[#F3F3F3] overflow-hidden selection:bg-black selection:text-white">
-      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
-      
-      {/* Mobile Header */}
-      <div className="md:hidden flex flex-col px-6 pt-6 pb-2 shrink-0">
-        <button onClick={() => window.location.reload()} className="text-2xl font-bold text-black tracking-tight text-left hover:opacity-70 transition-opacity">
-          Operations Agent
-        </button>
-        <span className="text-[11px] font-medium text-zinc-400">
-          Retail · Game Portal · Crypto Solana
-        </span>
-      </div>
-
-      <main className="flex-1 flex flex-col overflow-hidden relative px-4 pb-4 pt-2 md:pt-6 md:pb-6 md:pr-6 md:pl-2">
-        <div className="flex-1 min-h-0 overflow-y-auto md:overflow-hidden relative">
-          {activeTab === 'chat' && (
-            <ChatInterface 
-              history={history}
-              sessions={sessions}
-              activeSessionId={activeSessionId}
-              onSelectSession={handleSelectSession}
-              onDeleteSession={handleDeleteSession}
-              onTogglePinSession={handleTogglePinSession}
-              onRenameSession={handleRenameSession}
-              onDownloadJson={handleDownloadChatJson}
-              onUploadJson={handleUploadChatJson}
-              onSendMessage={(msg) => handleSendMessage(msg)} 
-              onRegenerate={handleRegenerate}
-              onClearChat={handleNewChat}
-              isProcessing={isProcessing}
-              currentTool={currentTool}
-              agentSteps={agentSteps}
-              streamingText={streamingText}
-              setActiveTab={setActiveTab}
-            />
-          )}
-          {activeTab === 'orders' && (
-            <OrdersView
-              onAction={handleAction}
-              onDownloadJson={handleDownloadOrdersJson}
-              onUploadJson={handleUploadOrdersJson}
-            />
-          )}
-          {activeTab === 'reviews' && (
-            <ReviewsView
-              onAction={handleAction}
-              onDownloadJson={handleDownloadReviewsJson}
-              onUploadJson={handleUploadReviewsJson}
-            />
-          )}
-          {activeTab === 'reports' && (
-            <ReportsView
-              onAction={handleAction}
-              onDelete={handleDeleteReport}
-              onDownloadJson={handleDownloadReportsJson}
-              onUploadJson={handleUploadReportsJson}
-            />
-          )}
-          {activeTab === 'dashboards' && (
-            <DashboardsView
-              onAction={handleAction}
-              onDelete={handleDeleteDashboard}
-              onDownloadJson={handleDownloadDashboardsJson}
-              onUploadJson={handleUploadDashboardsJson}
-            />
-          )}
-        </div>
+    <LanguageContext.Provider value={{ lang, setLang }}>
+      <div className="flex flex-col md:flex-row h-screen font-sans text-zinc-900 bg-[#F3F3F3] overflow-hidden selection:bg-black selection:text-white">
+        <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
         
-        <div className="mt-4 px-4 text-[11px] text-zinc-400 text-center md:text-right shrink-0">
-          Data via <a href="https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce" target="_blank" rel="noreferrer" className="underline hover:text-zinc-600 font-medium">Olist E-Commerce Dataset</a> · <span className="font-medium text-zinc-500">Game Portal Telemetry</span> · <span className="font-medium text-zinc-500">Crypto Pump.fun, Solana Blockchain &amp; USDT, USDC</span>
+        {/* Mobile Header */}
+        <div className="md:hidden flex items-center justify-between gap-3 px-6 pt-5 pb-2 shrink-0">
+          <div className="flex flex-col min-w-0">
+            <button onClick={() => window.location.reload()} className="text-xl font-bold text-black tracking-tight text-left hover:opacity-70 transition-opacity truncate">
+              {t.brandTitle}
+            </button>
+            <span className="text-[11px] font-medium text-zinc-400 truncate">
+              {t.brandSubtitle}
+            </span>
+          </div>
+          <LanguageToggle compact />
         </div>
 
-        {/* Toast Notification */}
-        <AnimatePresence>
-          {toast && (
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 16 }}
-              className={cn(
-                "fixed bottom-20 md:bottom-8 right-6 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-full shadow-lg border text-[12.5px] font-medium",
-                toast.type === 'success'
-                  ? "bg-zinc-900 text-white border-black"
-                  : "bg-red-50 text-red-700 border-red-200"
-              )}
-            >
-              <span>{toast.message}</span>
-              <button type="button" onClick={() => setToast(null)} className="opacity-70 hover:opacity-100">
-                <X size={13} />
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </main>
+        <main className="flex-1 flex flex-col overflow-hidden relative px-4 pb-4 pt-2 md:pt-6 md:pb-6 md:pr-6 md:pl-2">
+          <div className="flex-1 min-h-0 overflow-y-auto md:overflow-hidden relative">
+            {activeTab === 'chat' && (
+              <ChatInterface 
+                history={history}
+                sessions={sessions}
+                activeSessionId={activeSessionId}
+                onSelectSession={handleSelectSession}
+                onDeleteSession={handleDeleteSession}
+                onTogglePinSession={handleTogglePinSession}
+                onRenameSession={handleRenameSession}
+                onDownloadJson={handleDownloadChatJson}
+                onUploadJson={handleUploadChatJson}
+                onSendMessage={(msg) => handleSendMessage(msg)} 
+                onRegenerate={handleRegenerate}
+                onClearChat={handleNewChat}
+                isProcessing={isProcessing}
+                currentTool={currentTool}
+                agentSteps={agentSteps}
+                streamingText={streamingText}
+                setActiveTab={setActiveTab}
+              />
+            )}
+            {activeTab === 'orders' && (
+              <OrdersView
+                onAction={handleAction}
+                onDownloadJson={handleDownloadOrdersJson}
+                onUploadJson={handleUploadOrdersJson}
+              />
+            )}
+            {activeTab === 'reviews' && (
+              <ReviewsView
+                onAction={handleAction}
+                onDownloadJson={handleDownloadReviewsJson}
+                onUploadJson={handleUploadReviewsJson}
+              />
+            )}
+            {activeTab === 'reports' && (
+              <ReportsView
+                onAction={handleAction}
+                onDelete={handleDeleteReport}
+                onDownloadJson={handleDownloadReportsJson}
+                onUploadJson={handleUploadReportsJson}
+              />
+            )}
+            {activeTab === 'dashboards' && (
+              <DashboardsView
+                onAction={handleAction}
+                onDelete={handleDeleteDashboard}
+                onDownloadJson={handleDownloadDashboardsJson}
+                onUploadJson={handleUploadDashboardsJson}
+              />
+            )}
+          </div>
+          
+          <div className="mt-4 px-4 text-[11px] text-zinc-400 text-center md:text-right shrink-0">
+            {t.footer.dataVia} <a href="https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce" target="_blank" rel="noreferrer" className="underline hover:text-zinc-600 font-medium">{t.footer.olist}</a> · <span className="font-medium text-zinc-500">{t.footer.game}</span> · <span className="font-medium text-zinc-500">{t.footer.crypto}</span>
+          </div>
 
-      <BottomNav activeTab={activeTab} setActiveTab={setActiveTab} />
-    </div>
+          {/* Toast Notification */}
+          <AnimatePresence>
+            {toast && (
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 16 }}
+                className={cn(
+                  "fixed bottom-20 md:bottom-8 right-6 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-full shadow-lg border text-[12.5px] font-medium",
+                  toast.type === 'success'
+                    ? "bg-zinc-900 text-white border-black"
+                    : "bg-red-50 text-red-700 border-red-200"
+                )}
+              >
+                <span>{toast.message}</span>
+                <button type="button" onClick={() => setToast(null)} className="opacity-70 hover:opacity-100">
+                  <X size={13} />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </main>
+
+        <BottomNav activeTab={activeTab} setActiveTab={setActiveTab} />
+      </div>
+    </LanguageContext.Provider>
   );
 }

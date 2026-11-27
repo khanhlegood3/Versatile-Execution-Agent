@@ -888,10 +888,11 @@ function isTransientError(error: any): boolean {
 export function generateFollowUpSuggestions(
   userMessage: string,
   steps: AgentStep[],
-  responseText: string
+  responseText: string,
+  preferredLang?: 'vi' | 'en'
 ): string[] {
   const combined = `${userMessage} ${responseText}`.toLowerCase();
-  const isVi = isVietnameseText(userMessage) || isVietnameseText(responseText);
+  const isVi = preferredLang ? preferredLang === 'vi' : (isVietnameseText(userMessage) || isVietnameseText(responseText));
   const usedTools = new Set(steps.filter(s => s.type === 'tool').map(s => s.toolName));
 
   const isCrypto = /pump\.fun|solana|usdt|usdc|crypto|spl|raydium|jupiter/.test(combined);
@@ -1013,8 +1014,9 @@ export async function sendMessageToAgentStream(
   history: ChatMessage[],
   newMessage: string,
   onUpdate: (data: { history: ChatMessage[], steps: AgentStep[], isDone: boolean, currentText: string }) => void,
-  sessionMeta?: { id: string; title?: string; createdAt?: number; pinned?: boolean }
+  sessionMeta?: { id: string; title?: string; createdAt?: number; pinned?: boolean; preferredLang?: 'vi' | 'en' }
 ): Promise<void> {
+  const preferredLang = sessionMeta?.preferredLang;
   const sdkHistory = history
     .filter(h => h.role !== 'system' && !h.isError)
     .map(h => {
@@ -1041,9 +1043,15 @@ export async function sendMessageToAgentStream(
     { role: "user", parts: [{ text: newMessage }] }
   ];
 
+  const langHint = preferredLang === 'vi'
+    ? "\n- Preferred UI language is Vietnamese (Tiếng Việt). Respond and generate report/dashboard text in Vietnamese unless the user specifically writes in English."
+    : preferredLang === 'en'
+      ? "\n- Preferred UI language is English. Respond and generate report/dashboard text in English unless the user specifically writes in Vietnamese."
+      : "";
+
   const config = {
     tools: tools,
-    systemInstruction: SYSTEM_INSTRUCTION,
+    systemInstruction: `${SYSTEM_INSTRUCTION}${langHint}`,
   };
 
   let currentHistory = [...history];
@@ -1226,7 +1234,7 @@ export async function sendMessageToAgentStream(
       latencyMs: performance.now() - totalStartTime,
       hasReport: generatedReport,
       hasDashboard: generatedDashboard,
-      followUpSuggestions: generateFollowUpSuggestions(newMessage, steps, finalFullText),
+      followUpSuggestions: generateFollowUpSuggestions(newMessage, steps, finalFullText, preferredLang),
     };
     currentHistory.push(modelMsg);
     await persistProgress(currentHistory, steps);
@@ -1246,7 +1254,7 @@ export async function sendMessageToAgentStream(
         latencyMs: performance.now() - totalStartTime,
         hasReport: generatedReport,
         hasDashboard: generatedDashboard,
-        followUpSuggestions: generateFollowUpSuggestions(newMessage, steps, finalFullText),
+        followUpSuggestions: generateFollowUpSuggestions(newMessage, steps, finalFullText, preferredLang),
       };
       currentHistory.push(modelMsg);
       await persistProgress(currentHistory, steps);
@@ -1254,14 +1262,14 @@ export async function sendMessageToAgentStream(
       return;
     }
 
-    const isVi = isVietnameseText(newMessage);
+    const isVi = preferredLang ? preferredLang === 'vi' : isVietnameseText(newMessage);
     const errorMsg: ChatMessage = {
       role: "model",
       parts: [{ text: formatReadableAgentError(error, isVi) }],
       timestamp: new Date(),
       latencyMs: performance.now() - totalStartTime,
       isError: true,
-      followUpSuggestions: generateFollowUpSuggestions(newMessage, steps, ""),
+      followUpSuggestions: generateFollowUpSuggestions(newMessage, steps, "", preferredLang),
     };
     currentHistory.push(errorMsg);
     await persistProgress(currentHistory, steps);
